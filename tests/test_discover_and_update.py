@@ -168,3 +168,54 @@ def test_an_unknown_bible_book_in_a_new_booklet_is_stopped_and_rolled_back(repo_
     r = U.process_parsed(repo_copy, "2026-2027", shifted, [], "test")
     assert r["status"] == "error" and "Zzz" in " ".join(r["errors"]), r
     assert _snapshot(repo_copy) == before
+
+
+# ---- retries (the Commission's site sometimes times out when GitHub's servers ask) ----
+import socket, urllib.error
+
+
+def test_retries_a_timeout_then_succeeds():
+    calls, waited = [], []
+    def flaky():
+        calls.append(1)
+        if len(calls) < 3:
+            raise urllib.error.URLError(socket.timeout("timed out"))
+        return b"ok"
+    assert U.with_retries(flaky, sleep=waited.append) == b"ok"
+    assert len(calls) == 3 and waited == [20, 60]
+
+
+def test_gives_up_after_three_tries():
+    calls = []
+    def dead():
+        calls.append(1)
+        raise TimeoutError("timed out")
+    with pytest.raises(TimeoutError):
+        U.with_retries(dead, sleep=lambda s: None)
+    assert len(calls) == 3
+
+
+def test_does_not_retry_a_refusal_or_an_oversized_file():
+    for exc in (urllib.error.HTTPError("u", 403, "Forbidden", {}, None), urllib.error.HTTPError("u", 404, "x", {}, None), ValueError("download larger")):
+        calls = []
+        def bad(exc=exc):
+            calls.append(1)
+            raise exc
+        with pytest.raises(type(exc)):
+            U.with_retries(bad, sleep=lambda s: None)
+        assert len(calls) == 1
+
+
+def test_retries_a_server_error_but_not_a_client_error():
+    calls = []
+    def f():
+        calls.append(1)
+        if len(calls) == 1:
+            raise urllib.error.HTTPError("u", 503, "busy", {}, None)
+        return b"fine"
+    assert U.with_retries(f, sleep=lambda s: None) == b"fine"
+
+
+def test_http_get_still_refuses_other_hosts_without_retrying():
+    with pytest.raises(ValueError):
+        U.http_get("https://evil.example.com/a.pdf", sleep=lambda s: (_ for _ in ()).throw(AssertionError("slept")))
