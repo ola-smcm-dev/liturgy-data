@@ -35,23 +35,76 @@ def allowed_url(url):
     return p.scheme == "https" and (p.hostname or "").lower() in ALLOWED_HOSTS
 
 
+def _plain(text):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", text or "")).strip()
+
+
+def _pdf_candidates(html, base=LIST_PAGE):
+    """Every PDF link on the allowed host that looks like a Panchangam:
+    [(url, file name, text around the link)].  'Text around the link' is the table row (or, without
+    table rows, the 300 characters before the link) because the real page puts the year range in a
+    row label such as 'PANCHANGAM ENGLISH 2026-2027 ...' and only 'View' / 'Download' in the link."""
+    out, seen = [], set()
+    chunks = re.split(r"(?i)(?=<tr[\s>])", html)
+    for ch in chunks:
+        for m in re.finditer(r"""href\s*=\s*["']([^"']+)["']""", ch, flags=re.I):
+            url = urllib.parse.urljoin(base, m.group(1).strip())
+            name = urllib.parse.unquote(urllib.parse.urlparse(url).path.rsplit("/", 1)[-1]).lower()
+            if not name.endswith(".pdf") or url in seen or not allowed_url(url):
+                continue
+            row = _plain(ch) if re.match(r"(?i)<tr[\s>]", ch) else _plain(ch[max(0, m.start() - 300):m.end() + 100])
+            seen.add(url)
+            out.append((url, name, row.lower()))
+    return out
+
+
+def _booklet_id(name, row):
+    """'2026-2027' from the file name, else from the row label, else from a single year in the file name
+    (the Commission's 2026-27 file is called '...-2027-english-panchangam-...pdf')."""
+    for text in (name, row):
+        m = re.search(r"(20\d\d)\s*[-_\u2013/]\s*(20\d\d)", text)
+        if m and int(m.group(2)) == int(m.group(1)) + 1:
+            return "%s-%s" % m.groups()
+    ys = re.findall(r"(?<!\d)(20\d\d)(?!\d)", name)
+    if len(set(ys)) == 1:
+        y = int(ys[0])
+        return "%d-%d" % (y - 1, y)
+    return None
+
+
+def _is_malayalam(name, row):
+    if "malayalam" in name:
+        return True
+    return "english" not in name and "malayalam" in row and "english" not in row
+
+
 def find_panchangam_links(html, base=LIST_PAGE):
     """[(id '2026-2027', url)] for every English Panchangam PDF linked from the page, newest first."""
     found = {}
-    for href in re.findall(r"""href\s*=\s*["']([^"']+)["']""", html, flags=re.I):
-        url = urllib.parse.urljoin(base, href.strip())
-        name = urllib.parse.unquote(urllib.parse.urlparse(url).path.rsplit("/", 1)[-1]).lower()
-        if not name.endswith(".pdf") or "panchangam" not in name or "malayalam" in name:
+    for url, name, row in _pdf_candidates(html, base):
+        if ("panchangam" not in name and "panchangam" not in row) or _is_malayalam(name, row):
             continue
-        m = re.search(r"(20\d\d)\s*[-_]\s*(20\d\d)", name)
-        if not m or int(m.group(2)) != int(m.group(1)) + 1:
+        bid = _booklet_id(name, row)
+        if not bid:
             continue
-        if not allowed_url(url):
-            continue
-        bid = "%s-%s" % m.groups()
         if bid not in found or ("english" in name and "english" not in found[bid][1].lower()):
             found[bid] = (bid, url)
     return sorted(found.values(), reverse=True)
+
+
+def find_unidentified(html, newest_known, base=LIST_PAGE):
+    """English Panchangam PDFs that mention a year newer than the data we hold but whose booklet id could not
+    be worked out - the page changed its naming again, so a person must look."""
+    limit = int(newest_known[:4])
+    bad = []
+    for url, name, row in _pdf_candidates(html, base):
+        if ("panchangam" not in name and "panchangam" not in row) or _is_malayalam(name, row):
+            continue
+        if _booklet_id(name, row):
+            continue
+        if any(int(y) > limit for y in re.findall(r"(?<!\d)(20\d\d)(?!\d)", name + " " + row)):
+            bad.append(url)
+    return bad
 
 
 class _SameHostRedirect(urllib.request.HTTPRedirectHandler):
@@ -144,6 +197,11 @@ def run_update(root, pdf=None, bid=None, dry_run=False, fetch=http_get, now=None
                     "reason": "no PDF links at all on the page - its layout may have changed", "errors": [LIST_PAGE]}
         new = [l for l in links if l[0] not in known and l[0] > max(known)]
         if not new:
+            odd = find_unidentified(html, max(known))
+            if odd:
+                return {"status": "error", "title": "Liturgy data: a new Panchangam is on the page but could not be identified",
+                        "reason": "the page lists a Panchangam PDF whose name/label does not show which year it is for - tools/update.py (find_panchangam_links) needs a look",
+                        "errors": odd}
             return {"status": "up-to-date",
                     "message": "no newer English Panchangam than %s (%d found on the page)" % (max(known), len(links))}
         bid, url = new[0]
