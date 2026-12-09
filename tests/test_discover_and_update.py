@@ -71,38 +71,38 @@ def fake_fetch_factory(html, pdf_bytes=b"%PDF" + b"0" * 300_000):
     return fetch
 
 
-def test_nothing_new_is_not_an_error(repo_copy):
+def test_nothing_new_is_not_an_error(repo_2025):
     html = '<a href="/files/beef9-2025-2026-panchangam-english-pdf.pdf">x</a>'
-    r = U.run_update(repo_copy, fetch=fake_fetch_factory(html))
+    r = U.run_update(repo_2025, fetch=fake_fetch_factory(html))
     assert r["status"] == "up-to-date"
 
 
-def test_unreachable_site_is_an_error(repo_copy):
+def test_unreachable_site_is_an_error(repo_2025):
     def boom(url, limit=0, timeout=0):
         raise OSError("403")
-    r = U.run_update(repo_copy, fetch=boom)
+    r = U.run_update(repo_2025, fetch=boom)
     assert r["status"] == "error" and "not reachable" in r["reason"]
 
 
-def test_a_page_without_any_pdf_links_is_reported_as_a_layout_change(repo_copy):
-    r = U.run_update(repo_copy, fetch=fake_fetch_factory("<html>coming soon</html>"))
+def test_a_page_without_any_pdf_links_is_reported_as_a_layout_change(repo_2025):
+    r = U.run_update(repo_2025, fetch=fake_fetch_factory("<html>coming soon</html>"))
     assert r["status"] == "error" and "layout" in r["reason"]
 
 
-def test_download_that_is_not_a_pdf_is_rejected(repo_copy):
+def test_download_that_is_not_a_pdf_is_rejected(repo_2025):
     html = '<a href="/files/aaaaa-2026-2027-panchangam-english-pdf.pdf">x</a>'
-    r = U.run_update(repo_copy, fetch=fake_fetch_factory(html, pdf_bytes=b"<html>login</html>"))
+    r = U.run_update(repo_2025, fetch=fake_fetch_factory(html, pdf_bytes=b"<html>login</html>"))
     assert r["status"] == "error" and "not a PDF" in r["reason"]
 
 
-def test_real_page_layout_is_picked_up_by_the_robot(repo_copy):
-    r = U.run_update(repo_copy, fetch=fake_fetch_factory(REAL_HTML, pdf_bytes=b"<html>login</html>"))
+def test_real_page_layout_is_picked_up_by_the_robot(repo_2025):
+    r = U.run_update(repo_2025, fetch=fake_fetch_factory(REAL_HTML, pdf_bytes=b"<html>login</html>"))
     assert r["status"] == "error" and "not a PDF" in r["reason"]   # it found 2026-2027 and tried to download it
 
 
-def test_unidentifiable_new_panchangam_raises_an_alert(repo_copy):
+def test_unidentifiable_new_panchangam_raises_an_alert(repo_2025):
     html = '<table><tr><td>PANCHANGAM ENGLISH new edition 2027</td><td><a href="/assets/x/zz-panchangam-english.pdf">View</a></td></tr></table>'
-    r = U.run_update(repo_copy, fetch=fake_fetch_factory(html))
+    r = U.run_update(repo_2025, fetch=fake_fetch_factory(html))
     assert r["status"] == "error" and "could not be identified" in r["title"]
 
 
@@ -141,11 +141,11 @@ def test_a_good_booklet_is_registered_and_built(repo_copy):
     assert idx["coverage"]["last"] >= "2027-12-01" and "2027" in idx["years"]
 
 
-def test_health_alerts_when_the_data_is_about_to_run_out(repo_copy):
+def test_health_alerts_when_the_data_is_about_to_run_out(repo_2025):
     import datetime as dt
-    assert U.run_health(repo_copy, today=dt.date(2026, 11, 1))["status"] == "health-ok"
-    assert U.run_health(repo_copy, today=dt.date(2026, 12, 5))["status"] == "health-alert"
-    assert U.run_health(repo_copy, today=dt.date(2026, 12, 21), require_next_year=True)["status"] == "health-alert"
+    assert U.run_health(repo_2025, today=dt.date(2026, 11, 1))["status"] == "health-ok"
+    assert U.run_health(repo_2025, today=dt.date(2026, 12, 5))["status"] == "health-alert"
+    assert U.run_health(repo_2025, today=dt.date(2026, 12, 21), require_next_year=True)["status"] == "health-alert"
 
 
 def test_issue_text_is_written_for_every_alert_kind():
@@ -219,3 +219,41 @@ def test_retries_a_server_error_but_not_a_client_error():
 def test_http_get_still_refuses_other_hosts_without_retrying():
     with pytest.raises(ValueError):
         U.http_get("https://evil.example.com/a.pdf", sleep=lambda s: (_ for _ in ()).throw(AssertionError("slept")))
+
+
+# ---- stop looking once next year's data is in ----
+import datetime as _dt
+
+
+def _add_booklet(root, bid):
+    p = os.path.join(root, "sources", "booklets.json")
+    d = json.load(open(p, encoding="utf-8"))
+    d["booklets"].append({"id": bid})
+    json.dump(d, open(p, "w", encoding="utf-8"))
+
+
+def test_does_not_contact_the_site_once_next_years_booklet_is_in(repo_2025):
+    _add_booklet(repo_2025, "2026-2027")
+    def must_not_be_called(url, limit=0, timeout=0):
+        raise AssertionError("the Commission's site was contacted")
+    r = U.run_update(repo_2025, fetch=must_not_be_called, now=_dt.date(2026, 12, 10))
+    assert r["status"] == "up-to-date" and "not contacted" in r["message"]
+
+
+def test_keeps_looking_in_december_while_next_years_booklet_is_missing(repo_2025):
+    seen = []
+    def fetch(url, limit=0, timeout=0):
+        seen.append(url)
+        return b"<html>no pdf here</html>"
+    r = U.run_update(repo_2025, fetch=fetch, now=_dt.date(2026, 12, 10))
+    assert seen and r["status"] == "error"          # it did look (and noticed the page has no PDF links)
+
+
+def test_a_booklet_is_looked_for_again_a_year_later(repo_2025):
+    _add_booklet(repo_2025, "2026-2027")
+    seen = []
+    def fetch(url, limit=0, timeout=0):
+        seen.append(url)
+        return b'<a href="/f/a-2025-2026-panchangam-english.pdf">x</a>'
+    U.run_update(repo_2025, fetch=fetch, now=_dt.date(2027, 12, 3))
+    assert seen

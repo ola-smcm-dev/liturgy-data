@@ -69,3 +69,23 @@ def test_second_line_of_a_season_banner_is_not_a_celebration():
     days, _ = P.parse_lines(lines)
     assert all("Ēliya" not in n for g in days["2026-12-27"]["groups"] for n in g["notes"])
     assert [g["label"] for g in days["2026-12-27"]["groups"]] == ["First Sunday of Annunciation"]
+
+
+def test_book_names_split_by_the_booklets_font_are_joined_and_start_a_reading():
+    """2026-27 booklet: the PDF text has 'J n 21:15-19' and 'R om 15:7-13' (a gap after a capital J / R)."""
+    assert P.clean("J n 21:15-19 Take care of my sheep.") == "Jn 21:15-19 Take care of my sheep."
+    assert P.clean("R om 15:7-13 Hope in the Lord for all the nations.") == "Rom 15:7-13 Hope in the Lord for all the nations."
+    assert P.clean("1 T hess 2:2-4 Gospel") == "1 Thess 2:2-4 Gospel"           # numbered books too
+    assert P.clean("Z xy 2:2-4 not a book") == "Z xy 2:2-4 not a book"          # not a known book: left alone
+    assert P.clean("A man 5:3 is not a book") == "A man 5:3 is not a book"
+    assert P.clean("I am 5:30 sharp") == "I am 5:30 sharp"
+    lines = [
+        L("21 Sat Saint Pius X", x0=43, bold=True, btext="21 Sat Saint Pius X"),
+        L(P.clean("1 Kgs 19:3-8 God who protects Elijah.")),
+        L(P.clean("Prov 9:1-5 Stupidity leads to destruction.")),
+        L(P.clean("1 Thess 2:2-4 We have been entrusted with the Gospel.")),
+        L(P.clean("J n 21:15-19 Take care of my sheep.")),
+    ]
+    days, problems = P.parse_lines([L("August 2027", x0=200, bold=True, size=14)] + lines)
+    refs = [r["ref"] for r in list(days.values())[0]["groups"][0]["readings"]]
+    assert refs == ["1 Kgs 19:3-8", "Prov 9:1-5", "1 Thess 2:2-4", "Jn 21:15-19"], refs
