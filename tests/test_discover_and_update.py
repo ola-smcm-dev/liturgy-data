@@ -13,6 +13,43 @@ HTML = """
 """
 
 
+REAL_HTML = """
+<table>
+<tr><td>24</td><td>PANCHANGAM MALAYALAM 2026-2027 of Syro-Malabar Church</td>
+<td><a href="https://www.syromalabarliturgy.org/assets/uploads/pdfs/7a67b-2027-malayalam-panchangam-syro-malabar-church.pdf">View</a>
+<a href="https://www.syromalabarliturgy.org/assets/uploads/pdfs/7a67b-2027-malayalam-panchangam-syro-malabar-church.pdf" download>Download</a></td></tr>
+<tr><td>25</td><td>PANCHANGAM ENGLISH 2026-2027 of Syro-Malabar Church</td>
+<td><a href="https://www.syromalabarliturgy.org/assets/uploads/pdfs/5ff81-2027-english-panchangam-syro-malabar-church.pdf">View</a>
+<a href="https://www.syromalabarliturgy.org/assets/uploads/pdfs/5ff81-2027-english-panchangam-syro-malabar-church.pdf" download>Download</a></td></tr>
+</table>
+"""
+
+
+def test_real_2026_27_page_layout_is_found():
+    """The Commission's real naming (Dec 2026): only '2027' in the file name, the range is in the row label."""
+    links = U.find_panchangam_links(REAL_HTML)
+    assert links == [("2026-2027", "https://www.syromalabarliturgy.org/assets/uploads/pdfs/5ff81-2027-english-panchangam-syro-malabar-church.pdf")]
+
+
+def test_range_only_in_row_label_and_year_only_in_name():
+    html = '<table><tr><td>PANCHANGAM ENGLISH 2027-2028</td><td><a href="/assets/x/abc12-panchangam-english.pdf">View</a></td></tr></table>'
+    assert [l[0] for l in U.find_panchangam_links(html)] == ["2027-2028"]
+    html2 = '<p><a href="/assets/x/abc12-2028-english-panchangam.pdf">Get it</a></p>'
+    assert [l[0] for l in U.find_panchangam_links(html2)] == ["2027-2028"]
+
+
+def test_malayalam_row_is_ignored_even_without_the_word_in_the_file_name():
+    html = '<table><tr><td>PANCHANGAM MALAYALAM 2026-2027</td><td><a href="/assets/x/q1-2027-panchangam.pdf">View</a></td></tr></table>'
+    assert U.find_panchangam_links(html) == []
+
+
+def test_unidentifiable_new_panchangam_is_reported():
+    html = '<table><tr><td>PANCHANGAM ENGLISH new edition 2027 and 2029</td><td><a href="/assets/x/zz-panchangam-english.pdf">View</a></td></tr></table>'
+    assert U.find_panchangam_links(html) == []
+    assert U.find_unidentified(html, "2025-2026") == ["https://www.syromalabarliturgy.org/assets/x/zz-panchangam-english.pdf"]
+    assert U.find_unidentified(REAL_HTML, "2025-2026") == []
+
+
 def test_finds_english_booklets_only_on_the_allowed_host():
     links = U.find_panchangam_links(HTML)
     assert [l[0] for l in links] == ["2026-2027", "2025-2026"]
@@ -56,6 +93,17 @@ def test_download_that_is_not_a_pdf_is_rejected(repo_copy):
     html = '<a href="/files/aaaaa-2026-2027-panchangam-english-pdf.pdf">x</a>'
     r = U.run_update(repo_copy, fetch=fake_fetch_factory(html, pdf_bytes=b"<html>login</html>"))
     assert r["status"] == "error" and "not a PDF" in r["reason"]
+
+
+def test_real_page_layout_is_picked_up_by_the_robot(repo_copy):
+    r = U.run_update(repo_copy, fetch=fake_fetch_factory(REAL_HTML, pdf_bytes=b"<html>login</html>"))
+    assert r["status"] == "error" and "not a PDF" in r["reason"]   # it found 2026-2027 and tried to download it
+
+
+def test_unidentifiable_new_panchangam_raises_an_alert(repo_copy):
+    html = '<table><tr><td>PANCHANGAM ENGLISH new edition 2027</td><td><a href="/assets/x/zz-panchangam-english.pdf">View</a></td></tr></table>'
+    r = U.run_update(repo_copy, fetch=fake_fetch_factory(html))
+    assert r["status"] == "error" and "could not be identified" in r["title"]
 
 
 def _snapshot(root):
