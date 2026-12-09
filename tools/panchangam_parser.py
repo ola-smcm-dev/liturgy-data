@@ -79,8 +79,19 @@ def season_key(text):
     return None
 
 
+_SPLIT_BOOK_RE = re.compile(r"^((?:[1-3]\s?)?[A-Z]) ([a-z]{1,5})(?=\s?\d{1,3}\s?[:.]\s?\d)")
+
+
+def _join_split_book(m):
+    joined = m.group(1) + m.group(2)
+    return joined if book_key(joined) in KNOWN_BOOKS else m.group(0)
+
+
 def clean(s):
-    return re.sub(r"\s+", " ", PUA_RE.sub("", s)).strip()
+    """Tidy whitespace.  The 2026-27 booklet's font makes the PDF text come out as 'J n 21:15-19' / 'R om 15:7-13'
+    (a gap after a capital J / R); a line that starts like that is a reading, so join the book name back together."""
+    s = re.sub(r"\s+", " ", PUA_RE.sub("", s)).strip()
+    return _SPLIT_BOOK_RE.sub(_join_split_book, s)
 
 
 def is_bold(fonts):

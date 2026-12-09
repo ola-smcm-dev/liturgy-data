@@ -214,6 +214,10 @@ def run_update(root, pdf=None, bid=None, dry_run=False, fetch=http_get, now=None
     known = {b["id"] for b in json.load(open(os.path.join(root, "sources", "booklets.json"), encoding="utf-8"))["booklets"]}
     url = ""
     if pdf is None:
+        newest_end = int(max(known)[5:9])
+        if newest_end > now.year:           # next year's booklet is already in: nothing to look for, do not bother the Commission's site
+            return {"status": "up-to-date",
+                    "message": "the data already covers %s (through 31 Dec %d); nothing to look for, the Commission's site was not contacted" % (max(known), newest_end)}
         try:
             html = fetch(LIST_PAGE, limit=5 * 1024 * 1024).decode("utf-8", "replace")
         except Exception as e:

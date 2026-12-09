@@ -94,6 +94,7 @@ def build(root=ROOT, today=None, log=print):
     gloss = load_json(os.path.join(root, "data", "glossary-ml.json"))
     feast_cache = {}
     merged, origin, review, warnings = {}, {}, collections.OrderedDict(), []
+    ob_flags = {}
     for b in reg:
         raw = load_json(os.path.join(root, b["parsed"]))
         errors, vwarn, rev = VA.validate({k: v for k, v in raw.items()})
@@ -112,8 +113,26 @@ def build(root=ROOT, today=None, log=print):
                 review[iso] = rev[iso]
             if sd:
                 warnings.append(sd)
+            ob_flags[iso] = (pdf_ob, rule_ob)
+        # The six days of obligation (General Instruction 17: Nativity 25 Dec, Denha 6 Jan, Ascension, Peter and Paul,
+        # St Thomas 3 Jul, Assumption 15 Aug) stay days of obligation even where the booklet prints no per-day note
+        # (the 2026-27 booklet prints none for 25 Dec / 6 Jan and loses others).  The booklet still wins when it MOVED a day:
+        # a printed obligation note within 3 days of the rule date means the feast was moved (St Peter and Paul, 2025).
+        pdf_days = sorted(i for i, (p, _) in ob_flags.items() if p)
+        for iso, (pdf_ob, rule_ob) in sorted(ob_flags.items()):
+            if rule_ob and not pdf_ob:
+                d0_ = dt.date.fromisoformat(iso)
+                moved = any(abs((dt.date.fromisoformat(i) - d0_).days) <= 3 for i in pdf_days)
+                if not moved:
+                    day = merged[iso]
+                    day["obligation"] = True
+                    day["feasts"] = [({"title": f["title"], "obligation": True} if f["obligation"] else {"title": f["title"]})
+                                     for f in feast_cache[int(iso[:4])].get(iso, [])]
+                    warnings.append("%s: day of obligation kept from the six-day rule (the booklet prints no note for it)" % iso)
+                    continue
             if pdf_ob != rule_ob:
                 warnings.append("%s: day of obligation — Panchangam says %s, feast-rules.json says %s" % (iso, pdf_ob, rule_ob))
+        ob_flags.clear()
         warnings.extend("%s: %s" % (b["id"], w) for w in vwarn[:50])
     if not merged:
         raise SystemExit("no booklets registered in sources/booklets.json")
