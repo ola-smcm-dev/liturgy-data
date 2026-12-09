@@ -12,7 +12,7 @@ validate -> register in sources/ -> rebuild days/ and index.json.   Nothing is w
 Writes a result for the workflow to $RESULT_DIR (default ./out): result.json, issue.md.
 status:  up-to-date | not-yet | published | published-review | error | health-ok | health-alert
 """
-import argparse, datetime as dt, json, os, re, sys, tempfile, urllib.parse, urllib.request, shutil
+import argparse, datetime as dt, http.client, json, os, re, socket, sys, tempfile, time, urllib.error, urllib.parse, urllib.request, shutil
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
@@ -114,9 +114,31 @@ class _SameHostRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def http_get(url, limit=MAX_PDF_BYTES, timeout=60):
-    if not allowed_url(url):
-        raise ValueError("refusing to fetch %s (only https on %s)" % (url, sorted(ALLOWED_HOSTS)))
+RETRY_WAITS = (20, 60)      # seconds to wait before the 2nd and the 3rd try
+FETCH_TIMEOUT = 90          # seconds to wait for the site's answer on each try
+
+
+def _worth_retrying(e):
+    """Network trouble (timeouts, resets, 429/5xx) is retried; a 403/404 or a too-large file is not."""
+    if isinstance(e, urllib.error.HTTPError):
+        return e.code in (408, 429) or e.code >= 500
+    return isinstance(e, (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError, http.client.HTTPException))
+
+
+def with_retries(fn, *args, sleep=time.sleep, waits=RETRY_WAITS, **kw):
+    """Call fn(*args, **kw); on a temporary network error wait and try again (len(waits)+1 tries in all)."""
+    tries = len(waits) + 1
+    for n in range(1, tries + 1):
+        try:
+            return fn(*args, **kw)
+        except Exception as e:
+            if n == tries or not _worth_retrying(e):
+                raise
+            print("try %d of %d failed (%r); waiting %ds" % (n, tries, e, waits[n - 1]), file=sys.stderr, flush=True)
+            sleep(waits[n - 1])
+
+
+def _get_once(url, limit, timeout):
     opener = urllib.request.build_opener(_SameHostRedirect)
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with opener.open(req, timeout=timeout) as r:
@@ -124,6 +146,12 @@ def http_get(url, limit=MAX_PDF_BYTES, timeout=60):
     if len(data) > limit:
         raise ValueError("download larger than %d MB, refusing" % (limit // 1024 // 1024))
     return data
+
+
+def http_get(url, limit=MAX_PDF_BYTES, timeout=FETCH_TIMEOUT, sleep=time.sleep, waits=RETRY_WAITS):
+    if not allowed_url(url):
+        raise ValueError("refusing to fetch %s (only https on %s)" % (url, sorted(ALLOWED_HOSTS)))
+    return with_retries(_get_once, url, limit, timeout, sleep=sleep, waits=waits)
 
 
 # ---------------------------------------------------------------- processing
