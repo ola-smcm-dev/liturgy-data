@@ -152,7 +152,9 @@
    "aliases": [
     "1chr",
     "1ch",
-    "1chron"
+    "1chron",
+    "1chro",
+    "1chronicles"
    ],
    "ml_abbr": "1 ദിന"
   },
@@ -164,7 +166,9 @@
    "aliases": [
     "2chr",
     "2ch",
-    "2chron"
+    "2chron",
+    "2chro",
+    "2chronicles"
    ],
    "ml_abbr": "2 ദിന"
   },
@@ -517,7 +521,8 @@
    "aliases": [
     "mt",
     "mat",
-    "matt"
+    "matt",
+    "matthew"
    ],
    "ml_abbr": "മത്താ"
   },
@@ -529,7 +534,8 @@
    "aliases": [
     "mk",
     "mar",
-    "mrk"
+    "mrk",
+    "mark"
    ],
    "ml_abbr": "മർക്കോ"
   },
@@ -540,7 +546,8 @@
    "ml": "ലൂക്കാ",
    "aliases": [
     "lk",
-    "luk"
+    "luk",
+    "luke"
    ],
    "ml_abbr": "ലൂക്കാ"
   },
@@ -551,7 +558,8 @@
    "ml": "യോഹന്നാൻ",
    "aliases": [
     "jn",
-    "joh"
+    "joh",
+    "john"
    ],
    "ml_abbr": "യോഹ"
   },
@@ -636,7 +644,10 @@
    "en": "Colossians",
    "ml": "കൊളോസോസ്",
    "aliases": [
-    "col"
+    "col",
+    "colo",
+    "colos",
+    "colossians"
    ],
    "ml_abbr": "കൊളോ"
   },
