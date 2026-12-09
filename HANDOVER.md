@@ -57,3 +57,6 @@ The Commission's real 2026-27 English file is `.../assets/uploads/pdfs/5ff81-202
 
 ## Timeouts (Dec 2026)
 GitHub's servers sometimes time out reaching the Commission's page (about 4 failed runs in 26; the site answers normally most days). `tools/update.py` now waits up to 90 s per try and tries up to 3 times (pauses of 20 s and 60 s) for timeouts, resets and 408/429/5xx answers; a 403/404 or an oversized file is NOT retried. Only when all 3 tries fail does the run raise the "list page not reachable" alert. If it still fails: open the failed run -> the step "Look for a new Panchangam" shows each failed try; or download the PDF yourself and run `python3 tools/update.py --pdf FILE --id 2026-2027` (or ask Claude to).
+
+## Schedule (changed Dec 2026)
+The scheduled run now looks only on 1-20 Dec (daily), 21 Dec (alert if next year's data is still missing) and the 1st of each month (health check + keep-alive). 15-30 Nov was dropped: the Commission's 2026-27 booklet was first seen in the first week of December. Once the newest booklet in `sources/booklets.json` ends in a later year than today's (e.g. '2026-2027' in Dec 2026), `tools/update.py` returns "up-to-date" immediately WITHOUT contacting the Commission's site. The workflow file is a dot-file: paste it by hand on GitHub (open `.github/workflows/update.yml` -> pencil -> replace all -> commit).
