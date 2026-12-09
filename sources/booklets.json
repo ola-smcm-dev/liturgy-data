@@ -10,6 +10,11 @@
    "id": "2025-2026",
    "parsed": "sources/2025-2026.json",
    "source_url": "https://www.syromalabarliturgy.org/liturgical_texts"
+  },
+  {
+   "id": "2026-2027",
+   "parsed": "sources/2026-2027.json",
+   "source_url": "https://www.syromalabarliturgy.org/assets/uploads/pdfs/5ff81-2027-english-panchangam-syro-malabar-church.pdf"
   }
  ]
 }
